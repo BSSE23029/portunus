@@ -1,64 +1,92 @@
-# Portunus
+<h1><picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/banner-dark.svg">
+  <img src=".github/banner-light.svg" alt="Portunus: Rust building blocks for peer-to-peer systems" width="100%">
+</picture></h1>
 
-Portunus is a modular Rust P2P data orchestrator with a gRPC control plane and a BitTorrent-compatible data plane.
+**Rust building blocks for peer-to-peer systems, with a gRPC control plane.**
 
-Its product is the **reusable systems infrastructure**, not a consumer torrent client. BitTorrent is the reference workload used to exercise hostile binary input, unreliable discovery, stateful framed connections, out-of-order chunks, integrity verification, and bounded concurrency.
+Portunus breaks a BitTorrent-style engine into small crates you can use on their own: a strict bencode parser, a UDP tracker client, a peer wire protocol, crash-safe storage and a job scheduler. Every crate assumes the network is hostile, so every input, queue and buffer has a limit.
 
-Start with the illustrated [Systems Engineering Guide](docs/THEORY.md) for the theory behind the code. Every authored function also documents its inputs, outputs, and internal logic directly beside its implementation.
+## Why it's interesting
 
-## Workspace
+- **Zero-copy parsing with hard limits.** Bencode values borrow from the input. Size, depth, entry count and string length are each capped, so a malicious file can't exhaust memory.
+- **Storage that survives a crash.** The journal checksums every record, syncs on each append, and trims a half-written tail when it reopens.
+- **No accidental overwrites.** Verified content is written to a temporary file, synced, then linked into place by its hash.
+- **A tracker client built for bad networks.** BEP 15 over UDP, with a fresh transaction ID per attempt, capped backoff, deadlines and cancellation.
+- **No `unsafe`.** It is forbidden across the whole workspace.
 
-- `portunus-bencode`: borrowed binary parsing with configurable resource limits,
-  precise offsets, typed Serde access, canonical encoding, incremental recognition,
-  and exact source spans
-- `portunus-discovery`: pluggable bounded discovery, deterministic static fixtures,
-  TTL refresh coalescing, and a retrying UDP tracker adapter
-- `portunus-transport`: framed-session state machines, bounded queues and buffers,
-  request correlation, timing, reconnection policy, and explicit buffer pools
-- `portunus-storage`: pluggable integrity, sparse chunk assembly, atomic
-  content-addressed commits, crash-recoverable journals, quotas, range mapping,
-  and concurrent access policy
-- `portunus-engine`: structured task ownership, multi-stage admission, scheduling
-  and retry traits, cancellation, consistent snapshots, and bounded event streams
-- `portunus-proto`: versioned `portunus.v1` gRPC contracts and reflection metadata
-- `portunus-daemon`: the thin composition root, operational policy owner, and
-  deterministic BitTorrent-compatible reference harness
+## How it fits together
 
-## Run
+```mermaid
+flowchart LR
+  subgraph Control plane
+    C[gRPC client] --> A[Auth and admission] --> E[Engine] --> M[Live metrics] --> C
+  end
+  subgraph Data plane
+    B[bencode] --> D[discovery] --> T[transport] --> S[verified storage]
+  end
+```
+
+| Crate | What it does |
+|---|---|
+| `portunus-bencode` | Borrowed, spanned and incremental parsing, Serde support, canonical encoding |
+| `portunus-discovery` | Peer discovery and the UDP tracker client |
+| `portunus-transport` | Handshake, peer messages, framed sessions, bounded queues |
+| `portunus-storage` | Piece checks, chunk assembly, journal, content store, quotas |
+| `portunus-engine` | Job ownership, scheduling, retries, cancellation, snapshots |
+| `portunus-proto` | The versioned `portunus.v1` gRPC contract |
+| `portunus-daemon` | The gRPC control service, with health checks, reflection and OpenTelemetry |
+
+## Quick start
+
+You need Rust and `protoc` (`brew install protobuf` or `apt install protobuf-compiler`).
 
 ```sh
+git clone https://github.com/BSSE23029/portunus && cd portunus
 cargo test --workspace
-PORTUNUS_LOG=info cargo run -p portunus-daemon
+cargo run -p portunus-daemon
+```
+
+Then, from another terminal, talk to it with [`grpcurl`](https://github.com/fullstorydev/grpcurl):
+
+```sh
+grpcurl -plaintext 127.0.0.1:50051 list
+grpcurl -plaintext -d '{"source":"demo","destination":"/tmp/demo.bin"}' \
+  127.0.0.1:50051 portunus.v1.PortunusControl/AddTransfer
+```
+
+### Use one crate
+
+```rust
+use portunus_bencode::{parse, Value};
+
+let value = parse(b"li7e4:spame")?;
+assert_eq!(value, Value::List(vec![Value::Integer(7), Value::Bytes(b"spam")]));
+```
+
+## Testing
+
+The suite includes property tests, crash recovery and injected failures. It runs offline, using only loopback or in-memory connections. There is also a fuzz target for the parser, and benchmarks:
+
+```sh
 cargo bench --workspace
 ```
 
-The daemon listens on `127.0.0.1:50051` by default. Override it with `PORTUNUS_ADDR`.
-Logging defaults to `info`. Set `PORTUNUS_LOG=debug` for global diagnostics or
-use targeted filters such as `PORTUNUS_LOG=portunus_engine=trace,tonic=warn`.
-`RUST_LOG` remains a lower-precedence ecosystem-compatible fallback.
+## Configuration
 
-Optional operational controls:
+| Variable | Default | Purpose |
+|---|---|---|
+| `PORTUNUS_ADDR` | `127.0.0.1:50051` | Listen address |
+| `PORTUNUS_LOG` | `info` | Log level or filter |
+| `PORTUNUS_BEARER_TOKEN` | off | Require a token on control calls. Use it behind TLS |
+| `PORTUNUS_OTLP_ENDPOINT` | off | Send traces and metrics over OTLP/HTTP |
 
-- `PORTUNUS_BEARER_TOKEN` enables the control-plane authentication hook.
-- `PORTUNUS_MAX_IN_FLIGHT` sets fail-fast gRPC admission capacity.
-- `PORTUNUS_OTLP_ENDPOINT` enables OTLP/HTTP traces and metrics. Related
-  `PORTUNUS_TRACE_QUEUE`, `PORTUNUS_EXPORT_BATCH`, and
-  `PORTUNUS_METRIC_INTERVAL_MS` variables bound export resources.
+## Learn more
 
-The daemon publishes standard gRPC health and reflection services, marks the
-versioned control service not-serving before graceful drain, and returns
-versioned structured error details. Use `grpcurl` or a generated v1 client as a
-test driver; no GUI is part of the project scope.
+[The Systems Engineering Guide](docs/THEORY.md) explains the theory behind each crate, with diagrams.
 
-## Verification
+Portunus is protocol infrastructure. Only share content you have the right to share.
 
-Repository-owned tests use loopback or in-memory transports only. The full-stack
-reference test composes all data-plane crates across 8,192 synthetic endpoints,
-an in-memory peer-wire transfer, verified storage, engine-owned completion, and
-deterministic injected failure. No public tracker or peer is contacted.
+## License
 
-Benchmarks cover parser modes, large-manifest storage mapping, sparse assembly,
-large-population discovery, framed codec throughput, and orchestration latency.
-Benchmark values are machine-specific; compare runs from the same environment.
-
-Portunus is protocol infrastructure. Only distribute content you have the right to share, and expose user controls for bandwidth, metered networks, and seeding.
+[MIT](LICENSE)
