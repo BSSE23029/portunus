@@ -3,6 +3,8 @@
   <img src=".github/banner-light.svg" alt="Portunus: Rust building blocks for peer-to-peer systems" width="100%">
 </picture></h1>
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25599228.svg)](https://doi.org/10.5281/zenodo.25599228)
+
 **Rust building blocks for peer-to-peer systems, with a gRPC control plane.**
 
 Portunus breaks a BitTorrent-style engine into small crates you can use on their own: a strict bencode parser, a UDP tracker client, a peer wire protocol, crash-safe storage and a job scheduler. Every crate assumes the network is hostile, so every input, queue and buffer has a limit.
