@@ -89,6 +89,8 @@ cargo bench --workspace
 
 Portunus is protocol infrastructure. Only share content you have the right to share.
 
+Built by [Mukarram Raza](https://razadev.pages.dev/), software engineer. See it with the rest of my [work](https://razadev.pages.dev/work/#p-portunus).
+
 ## License
 
 [MIT](LICENSE)
