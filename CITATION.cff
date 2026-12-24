@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it using this metadata."
+type: software
+title: "Portunus"
+abstract: "A gRPC-controlled peer-to-peer engine designed as a suite of reusable Rust crates for binary networking, service discovery, and async storage."
+authors:
+  - given-names: Muhammad
+    family-names: Mukarram
+    affiliation: "Information Technology University, Lahore"
+    orcid: "https://orcid.org/0009-0004-1955-8458"
+version: "0.1.0"
+date-released: "2026-12-24"
+license: MIT
+repository-code: "https://github.com/BSSE23029/portunus"
+keywords:
+  - "peer-to-peer"
+  - "rust"
+  - "grpc"
+  - "networking"
